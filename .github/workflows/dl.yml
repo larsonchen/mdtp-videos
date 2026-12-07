@@ -1,21 +1,28 @@
 name: Download YouTube videos
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   dl:
     runs-on: ubuntu-latest
     steps:
-      - name: Install yt-dlp
+      - name: Install yt-dlp and PO token plugin
         run: |
-          sudo curl -sL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
-          sudo chmod +x /usr/local/bin/yt-dlp
+          pip install --user yt-dlp bgutil-ytdlp-pot-provider
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Start PO token provider
+        run: |
+          docker run -d --name pot -p 4416:4416 brainicism/bgutil-ytdlp-pot-provider
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:4416/ping && break; sleep 3; done
       - name: Download videos
         run: |
           mkdir -p vids && cd vids
           IDS="-Lzo6EOLUng 0yehGuUI-n8 1OtzfP8fCNU 1byR9UEQJN0 2ezeNqg165Y 2kMUk_XRvRQ 34vaCVV2HLQ 3V7S803lVQg 3oshVCGF0_s 5GjY88R0AEs 6lF1Kz6c2r4 9-RsDJwsbKE 9MPUSWUyaYU BUmLw5m6F9s BiagrTl2y4o CA4S7S-3Lg4 CWZQL2oxtAk DrE_iiw1Mvk E9YEUQR9NAU FjRyBJME0Qw HZHGC4M4A1A L9-21SxGizM LFLUuitEj4U Mz0dGQ5h82w PVIKHNDsJpc P_-c9D6mjGA Q6VVYREh5Q8 QheSSHUbPeE RBUS9ActECI Rj0TVa_X510 TqwRae8BMto YokKp3pwVFc ZIKHV1bvRQ4 aYLy4IVTTM4 bp83vDgY_bU d9fh4_5JK54 dD5XRg6MGAs dyeiELvsCIY eynI-vmZSXM fGThIRpWEE4 g66MEWxuR0w h7ZAQfNh8XA h_F5ek7QBYc m3QNCTIz5fc n7QeVeghB9A qRHx9mocrKo sxcLS9mTSr0 tAVnWDuQbnE tDTu2WWIpDU uKtocH-6DgA v6Ct2OEmGNU vGuiy7NnJlM vLkOL-yqj60 vPyDeH3L3aY vgMaz-uozTs xqyNVKrhMfE y2szWfkgrZE y_DweTAEYWk zO8qKjB5_Lc"
           echo "$IDS" | tr ' ' '\n' | xargs -P 4 -I{} sh -c '
-            for CLIENT in "android,ios,tv" "default" "web"; do
+            for CLIENT in "default" "android,ios,tv" "web"; do
               yt-dlp -f "bv*[ext=mp4][height<=720]+ba[ext=m4a]/bv*+ba/b[ext=mp4][height<=720]/b" \
                 --merge-output-format mp4 \
+                --extractor-args "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416" \
                 --extractor-args "youtube:player_client=$CLIENT" \
                 --no-playlist --socket-timeout 30 --retries 2 \
                 -o "{}.%(ext)s" "https://youtu.be/{}" && break
@@ -23,7 +30,7 @@ jobs:
             ls {}.* >/dev/null 2>&1 || echo "FAILED {}" >> ../failed.txt
           ' || true
           ls -la
-          echo "Downloaded: $(ls *.mp4 *.mkv *.webm 2>/dev/null | wc -l) files"
+          echo "mp4 count: $(ls *.mp4 2>/dev/null | wc -l)"
           [ -f ../failed.txt ] && cat ../failed.txt || echo "no failures"
       - name: Create release with videos
         uses: softprops/action-gh-release@v2
